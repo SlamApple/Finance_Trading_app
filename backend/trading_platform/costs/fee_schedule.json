@@ -1,0 +1,31 @@
+{
+  "version": "2026-04-13",
+  "effective_date": "2026-04-13",
+  "source": "comdirect Preis- und Leistungsverzeichnis (as quoted on comdirect.de/wertpapierhandel/konditionen.html and secondary sources). RE-VERIFY before trading with real money.",
+  "notes": [
+    "Stuttgart: sources disagree (0.0025% vs 0.005%). The higher, conservative value is used.",
+    "Pure Depot trades via gettex only.",
+    "Foreign exchanges and third-party costs (Fremdspesen) are not modelled except the explicit third_party argument."
+  ],
+  "classic": {
+    "base": "4.90",
+    "pct": "0.0025",
+    "min": "9.90",
+    "max": "59.90"
+  },
+  "pure": {
+    "flat": "1.00"
+  },
+  "exchange_fees": {
+    "XETRA": {"pct": "0.000025", "min": "2.50"},
+    "GETTEX": {"pct": "0.000025", "min": "2.50"},
+    "TRADEGATE": {"pct": "0.000025", "min": "2.50"},
+    "LS_EXCHANGE": {"pct": "0.000025", "min": "2.50"},
+    "STUTTGART": {"pct": "0.00005", "min": "5.00"},
+    "REGIONAL": {"pct": "0.00005", "min": "5.00"},
+    "LIVETRADING": {"pct": "0", "min": "0"}
+  },
+  "assumptions": {
+    "slippage_bps_per_side": {"HIGH": "3", "MEDIUM": "8", "LOW": "20"}
+  }
+}
