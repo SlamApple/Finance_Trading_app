@@ -3,21 +3,23 @@ import { useState } from 'react';
 import { api, canAct } from '../api';
 import { Busy, ErrorNote, SimpleTable } from '../components';
 import { eur, pnlClass } from '../format';
-import { errorText } from '../hooks';
-import { useRole } from '../session';
+import { errorText, type DayRun } from '../hooks';
+import { useAutoTradeResult, useRole } from '../session';
 
-interface DayRun {
-  day: string;
-  status: string;
-  net_pnl?: string;
-  fees?: string;
-  trades?: number;
-  reconciled?: boolean;
-  alerts?: string[];
+function dayColumns() {
+  return [
+    { header: 'Day', cell: (r: DayRun) => r.day },
+    { header: 'Status', cell: (r: DayRun) => <Tag type={r.status === 'booked' ? 'green' : r.status === 'already_booked' ? 'gray' : 'red'}>{r.status}</Tag> },
+    { header: 'Trades', numeric: true, cell: (r: DayRun) => r.trades ?? '–' },
+    { header: 'Fees', numeric: true, cell: (r: DayRun) => eur(r.fees) },
+    { header: 'Net P&L', numeric: true, cell: (r: DayRun) => <span className={pnlClass(r.net_pnl)}>{eur(r.net_pnl)}</span> },
+    { header: 'Alerts', cell: (r: DayRun) => (r.alerts ?? []).join('; ') },
+  ];
 }
 
 export function Simulation() {
   const role = useRole();
+  const auto = useAutoTradeResult();
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
   const [rows, setRows] = useState<DayRun[] | null>(null);
@@ -49,6 +51,7 @@ export function Simulation() {
         hideCloseButton
         lowContrast
       />
+      {auto?.rows && <SimpleTable title="Auto trade (started when the dashboard opened)" rows={auto.rows} columns={dayColumns()} />}
       <div className="toolbar">
         <TextInput id="sim-start" type="date" labelText="From" value={start} onChange={(e) => setStart(e.target.value)} />
         <TextInput id="sim-end" type="date" labelText="To (empty = same day)" value={end} onChange={(e) => setEnd(e.target.value)} />
@@ -64,14 +67,7 @@ export function Simulation() {
           <SimpleTable
             title="Result per day"
             rows={rows}
-            columns={[
-              { header: 'Day', cell: (r) => r.day },
-              { header: 'Status', cell: (r) => <Tag type={r.status === 'booked' ? 'green' : r.status === 'already_booked' ? 'gray' : 'red'}>{r.status}</Tag> },
-              { header: 'Trades', numeric: true, cell: (r) => r.trades ?? '–' },
-              { header: 'Fees', numeric: true, cell: (r) => eur(r.fees) },
-              { header: 'Net P&L', numeric: true, cell: (r) => <span className={pnlClass(r.net_pnl)}>{eur(r.net_pnl)}</span> },
-              { header: 'Alerts', cell: (r) => (r.alerts ?? []).join('; ') },
-            ]}
+            columns={dayColumns()}
           />
         </>
       )}

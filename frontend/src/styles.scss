@@ -1,16 +1,72 @@
 @use '@carbon/react' with ($font-path: '@ibm/plex');
 
+$accent: #0f62fe;
+$accent-dark: #0b1f4d;
+$card-shadow: 0 1px 2px rgba(15, 30, 70, 0.08), 0 6px 18px rgba(15, 30, 70, 0.06);
+$card-shadow-hover: 0 2px 4px rgba(15, 30, 70, 0.1), 0 10px 24px rgba(15, 30, 70, 0.12);
+
+// --- shell ---------------------------------------------------------------------------
+.cds--header {
+  background: linear-gradient(90deg, $accent-dark 0%, #123d96 55%, $accent 100%);
+  border-bottom: none;
+  box-shadow: 0 2px 8px rgba(11, 31, 77, 0.35);
+}
+
+.cds--header .cds--header__name,
+.cds--header .cds--header__name--prefix {
+  color: #fff;
+}
+
+.cds--header .cds--header__global .cds--header__action svg {
+  fill: #fff;
+}
+
+.cds--header .cds--header__global .cds--header__action:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.cds--header .cds--tag {
+  margin-right: 0.5rem;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.2);
+  text-transform: capitalize;
+}
+
+.cds--side-nav {
+  box-shadow: 1px 0 0 var(--cds-border-subtle);
+}
+
+.cds--side-nav__link[aria-current='page'],
+.cds--side-nav__link--current {
+  border-left: 3px solid $accent;
+  font-weight: 600;
+}
+
 .app-content {
   padding: 1.5rem 2rem 4rem;
   min-height: calc(100vh - 3rem);
+  background: linear-gradient(180deg, #e8effc 0%, #f4f4f4 22rem);
 }
 
 .page-title {
-  margin-bottom: 1rem;
+  margin-bottom: 1.25rem;
+  font-weight: 300;
+  letter-spacing: -0.01em;
+  display: inline-block;
+  padding-bottom: 0.4rem;
+  border-bottom: 3px solid $accent;
 }
 
 .section {
-  margin-bottom: 2rem;
+  margin-bottom: 1.5rem;
+  padding: 1.25rem 1.5rem;
+  background: var(--cds-layer-01);
+  border-radius: 0.75rem;
+  box-shadow: $card-shadow;
+}
+
+.section h4 {
+  margin-bottom: 0.75rem;
 }
 
 .toolbar {
@@ -18,7 +74,70 @@
   flex-wrap: wrap;
   gap: 1rem;
   align-items: flex-end;
+  margin-bottom: 1.25rem;
+}
+
+.cds--inline-notification {
+  border-radius: 0.5rem;
   margin-bottom: 1rem;
+}
+
+.cds--data-table-container {
+  background: var(--cds-layer-01);
+  border-radius: 0.75rem;
+  box-shadow: $card-shadow;
+  overflow: hidden;
+  margin-bottom: 1.5rem;
+}
+
+// --- overview hero and tiles -------------------------------------------------------------
+.hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+  padding: 1.5rem 2rem;
+  color: #fff;
+  border-radius: 1rem;
+  background: linear-gradient(120deg, $accent-dark 0%, #123d96 50%, $accent 100%);
+  box-shadow: 0 8px 24px rgba(15, 98, 254, 0.28);
+
+  .cds--tag {
+    margin: 0;
+  }
+}
+
+.hero--active {
+  background: linear-gradient(120deg, #3b0a0f 0%, #8a1c24 55%, #da1e28 100%);
+  box-shadow: 0 8px 24px rgba(218, 30, 40, 0.3);
+}
+
+.hero-label {
+  font-size: 0.875rem;
+  opacity: 0.8;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.hero-value {
+  font-size: 3rem;
+  font-weight: 300;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-delta {
+  font-size: 0.95rem;
+  opacity: 0.95;
+}
+
+.hero .positive {
+  color: #7ef0a4;
+}
+
+.hero .negative {
+  color: #ffb3b8;
 }
 
 .tiles {
@@ -28,15 +147,32 @@
   margin-bottom: 1.5rem;
 }
 
+.tiles .cds--tile {
+  border-radius: 0.75rem;
+  border-top: 3px solid $accent;
+  box-shadow: $card-shadow;
+  transition:
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+
+.tiles .cds--tile:hover {
+  box-shadow: $card-shadow-hover;
+  transform: translateY(-2px);
+}
+
 .tile-label {
   font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   color: var(--cds-text-secondary);
-  margin-bottom: 0.25rem;
+  margin-bottom: 0.4rem;
 }
 
 .tile-value {
   font-size: 1.5rem;
   font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 .positive {
@@ -52,9 +188,68 @@
   font-variant-numeric: tabular-nums;
 }
 
+// --- auto trade strip ------------------------------------------------------------------------
+.autotrade {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+  padding: 0.75rem 1.25rem;
+  border-radius: 0.75rem;
+  background: var(--cds-layer-01);
+  border-left: 4px solid $accent;
+  box-shadow: $card-shadow;
+}
+
+.autotrade-dot {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: var(--cds-support-success, #24a148);
+}
+
+.autotrade--running {
+  border-left-color: #f1c21b;
+
+  .autotrade-dot {
+    background: #f1c21b;
+    animation: autotrade-pulse 1.2s ease-in-out infinite;
+  }
+}
+
+.autotrade--error {
+  border-left-color: var(--cds-support-error, #da1e28);
+
+  .autotrade-dot {
+    background: var(--cds-support-error, #da1e28);
+  }
+}
+
+@keyframes autotrade-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(241, 194, 27, 0.6);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(241, 194, 27, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .autotrade--running .autotrade-dot {
+    animation: none;
+  }
+
+  .tiles .cds--tile {
+    transition: none;
+  }
+}
+
+// --- footer, login, chart -----------------------------------------------------------------------
 .disclaimer-footer {
   position: fixed;
-  left: 0;
+  left: 16rem; // right of the side navigation
   right: 0;
   bottom: 0;
   padding: 0.5rem 1rem;
@@ -64,17 +259,56 @@
   z-index: 10;
 }
 
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, $accent-dark 0%, #123d96 55%, $accent 100%);
+}
+
 .login {
+  width: 100%;
   max-width: 28rem;
-  margin: 6rem auto;
+  padding: 2.5rem;
+  background: var(--cds-layer-01);
+  border-radius: 1rem;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
 }
 
 .login > * + * {
   margin-top: 1rem;
 }
 
+.login-brand {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  color: #fff;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  border-radius: 0.25rem;
+  background: $accent;
+}
+
 .spark {
   width: 100%;
   height: 8rem;
-  background: var(--cds-layer-01);
+  border-radius: 0.5rem;
+  background: linear-gradient(180deg, rgba(15, 98, 254, 0.08), rgba(15, 98, 254, 0));
+}
+
+// --- spacing fixes ----------------------------------------------------------------------------------
+.app-content > div > p {
+  margin-bottom: 1rem;
+}
+
+.cds--modal-content > * + * {
+  margin-top: 1rem;
+}
+
+// a table inside a card must not be a card itself
+.section .cds--data-table-container {
+  margin-bottom: 0;
+  box-shadow: none;
+  border-radius: 0;
 }

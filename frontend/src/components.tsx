@@ -11,7 +11,8 @@ import {
   Tile,
 } from '@carbon/react';
 import type { ReactNode } from 'react';
-import { pnlClass } from './format';
+import { eur, pnlClass } from './format';
+import type { AutoTrade } from './hooks';
 
 export interface Column<T> {
   header: string;
@@ -60,6 +61,30 @@ export function Stat({ label, value, tone }: { label: string; value: ReactNode; 
       <div className="tile-label">{label}</div>
       <div className={`tile-value ${tone !== undefined ? pnlClass(tone) : ''}`}>{value}</div>
     </Tile>
+  );
+}
+
+/** Status strip for the auto trade run that starts when the dashboard opens. */
+export function AutoTradeBanner({ auto }: { auto: AutoTrade }) {
+  if (auto.state === 'idle') return null;
+  const day = auto.rows?.[auto.rows.length - 1];
+  let text: ReactNode;
+  if (auto.state === 'running') text = 'Auto trade running: simulating the latest trading day…';
+  else if (auto.state === 'error') text = `Auto trade not started: ${auto.error}`;
+  else if (day?.status === 'already_booked') text = `Auto trade: ${day.day} is already booked. Equity ${eur(auto.equity)}`;
+  else if (day)
+    text = (
+      <>
+        Auto trade finished for {day.day} ({day.status}): {day.trades ?? 0} trades, net P&amp;L{' '}
+        <strong className={pnlClass(day.net_pnl)}>{eur(day.net_pnl)}</strong>, equity {eur(auto.equity)}
+      </>
+    );
+  else text = 'Auto trade: nothing to run.';
+  return (
+    <div className={`autotrade autotrade--${auto.state}`} role="status">
+      <span className="autotrade-dot" aria-hidden="true" />
+      <span>{text}</span>
+    </div>
   );
 }
 

@@ -1,10 +1,10 @@
 import { Button, InlineNotification, Modal, PasswordInput, Tag, TextInput } from '@carbon/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, canAct, setToken } from '../api';
 import { Busy, ErrorNote, Sparkline, Stat } from '../components';
-import { eur } from '../format';
+import { eur, pnlClass } from '../format';
 import { errorText, useApi } from '../hooks';
-import { useRole } from '../session';
+import { useAutoTradeResult, useRole } from '../session';
 import type { DailyBook, Status } from '../types';
 
 const PHRASE = 'ACTIVATE LIVE TRADING';
@@ -19,6 +19,18 @@ export function Overview() {
   const [adminToken, setAdminToken] = useState('');
   const needsToken = role !== 'admin'; // the admin token is asked for only here, when leaving TEST mode
   const s = status.data;
+
+  // The auto trade run books a day in the background: show its result as soon as it is done.
+  const autoRuns = useAutoTradeResult()?.runs ?? 0;
+  const { reload: reloadStatus } = status;
+  const { reload: reloadBooks } = books;
+  useEffect(() => {
+    if (autoRuns > 0) {
+      reloadStatus();
+      reloadBooks();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRuns]);
 
   const run = async (fn: () => Promise<unknown>) => {
     setError(null);
@@ -41,11 +53,19 @@ export function Overview() {
       {s && (
         <>
           {s.killed && <InlineNotification kind="error" title="Kill switch active" subtitle="No new simulation runs or orders are allowed." hideCloseButton lowContrast />}
+          <div className={`hero ${s.mode === 'ACTIVE' ? 'hero--active' : ''}`}>
+            <div>
+              <div className="hero-label">Equity</div>
+              <div className="hero-value">{eur(s.equity)}</div>
+              <div className={`hero-delta ${pnlClass(pnl)}`}>
+                {eur(pnl)} since the start with {eur(s.starting_capital)}
+              </div>
+            </div>
+            <Tag type={s.mode === 'ACTIVE' ? 'red' : 'blue'} size="md">
+              {s.mode} mode
+            </Tag>
+          </div>
           <div className="tiles">
-            <Stat label="Mode" value={<Tag type={s.mode === 'ACTIVE' ? 'red' : 'blue'}>{s.mode}</Tag>} />
-            <Stat label="Equity" value={eur(s.equity)} />
-            <Stat label="Starting capital" value={eur(s.starting_capital)} />
-            <Stat label="Total result" value={eur(pnl)} tone={pnl ?? undefined} />
             <Stat label="Last day net P&L" value={s.last_book ? eur(s.last_book.net_pnl) : '–'} tone={s.last_book?.net_pnl} />
             <Stat label="Risk profile" value={s.profile} />
             <Stat label="Depot" value={s.depot === 'pure' ? 'Pure Depot (gettex)' : 'Classic (Xetra)'} />

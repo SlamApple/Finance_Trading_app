@@ -16,8 +16,9 @@ import {
 } from '@carbon/react';
 import { Logout } from '@carbon/icons-react';
 import { useCallback, useEffect, useState } from 'react';
-import { api, ApiError, clearToken, setToken, type Role } from './api';
-import { Disclaimer, DISCLAIMER_TEXT } from './components';
+import { api, ApiError, canAct, clearToken, setToken, type Role } from './api';
+import { AutoTradeBanner, Disclaimer, DISCLAIMER_TEXT } from './components';
+import { useAutoTrade } from './hooks';
 import { Audit } from './pages/Audit';
 import { Backtests } from './pages/Backtests';
 import { Costs } from './pages/Costs';
@@ -29,7 +30,7 @@ import { Scanner } from './pages/Scanner';
 import { Settings } from './pages/Settings';
 import { Simulation } from './pages/Simulation';
 import { Transactions } from './pages/Transactions';
-import { RoleContext } from './session';
+import { AutoTradeContext, RoleContext } from './session';
 
 export const PAGES = [
   { id: 'overview', label: 'Overview', view: Overview },
@@ -61,21 +62,24 @@ function Login({ onLogin, message }: { onLogin: (role: Role) => void; message: s
   };
 
   return (
-    <form
-      className="login"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
-    >
-      <h2>Trading Platform</h2>
-      <p>Enter your API token. It is kept for this browser tab only.</p>
-      <PasswordInput id="token" labelText="API token" value={token} onChange={(e) => setTokenInput(e.target.value)} autoComplete="off" />
-      {error && <InlineNotification kind="error" title="Login failed" subtitle={error} hideCloseButton lowContrast />}
-      <Button type="submit" disabled={!token}>
-        Sign in
-      </Button>
-    </form>
+    <div className="login-page">
+      <form
+        className="login"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <div className="login-brand">IBM</div>
+        <h2>Trading Platform</h2>
+        <p>Enter your API token. It is kept for this browser tab only.</p>
+        <PasswordInput id="token" labelText="API token" value={token} onChange={(e) => setTokenInput(e.target.value)} autoComplete="off" />
+        {error && <InlineNotification kind="error" title="Login failed" subtitle={error} hideCloseButton lowContrast />}
+        <Button type="submit" disabled={!token}>
+          Sign in
+        </Button>
+      </form>
+    </div>
   );
 }
 
@@ -93,6 +97,8 @@ export default function App() {
       .catch(() => clearToken())
       .finally(() => setChecking(false));
   }, [checking]);
+
+  const auto = useAutoTrade(canAct(role, 'operator'));
 
   const logout = useCallback(() => {
     clearToken();
@@ -127,7 +133,10 @@ export default function App() {
             </SideNavItems>
           </SideNav>
           <Content id="main-content" className="app-content" style={{ marginLeft: '16rem' }}>
-            <Current />
+            <AutoTradeContext.Provider value={auto}>
+              <AutoTradeBanner auto={auto} />
+              <Current />
+            </AutoTradeContext.Provider>
           </Content>
           <Disclaimer text={DISCLAIMER_TEXT} />
         </RoleContext.Provider>

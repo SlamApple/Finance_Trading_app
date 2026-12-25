@@ -56,6 +56,7 @@ function routes(role: string): Record<string, unknown> {
     },
     'GET /api/audit': [{ id: 1, ts: '2026-03-03T08:40:00+00:00', mode: 'TEST', category: 'risk', action: 'circuit_breaker', actor: 'engine', details: '{}' }],
     'POST /api/kill': { killed: true },
+    'POST /api/simulation/auto': { results: [{ day: '2026-03-03', status: 'booked', net_pnl: '12.50', fees: '3.50', trades: 1, reconciled: true, alerts: [] }], equity: '2062.92000000' },
     'POST /api/backtests': { id: 1, start: '2026-03-03', end: '2026-03-05', data_source: 'synthetic', metrics, equity_curve: [{ day: '2026-03-03', equity: '2010' }, { day: '2026-03-04', equity: '2030' }], unreconciled_days: 0 },
   };
 }
@@ -147,6 +148,20 @@ describe('login', () => {
     expect(confirm).toBeDisabled();
     await user.type(screen.getByLabelText('Admin API token'), 'some-admin-token');
     expect(confirm).toBeEnabled();
+  });
+
+  it('starts the auto trade directly after opening and shows the result', async () => {
+    mockBackend('operator');
+    await signIn();
+    expect(await screen.findByText(/Auto trade finished for 2026-03-03/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.key === 'POST /api/simulation/auto')).toHaveLength(1);
+  });
+
+  it('does not auto trade for a viewer', async () => {
+    mockBackend('viewer');
+    await signIn();
+    await screen.findByRole('heading', { name: 'Overview' });
+    expect(calls.some((c) => c.key === 'POST /api/simulation/auto')).toBe(false);
   });
 
   it('offers the ACTIVE switch to admins only behind a typed confirmation', async () => {

@@ -44,6 +44,43 @@ export function useApi<T>(path: string, query?: Record<string, string | number |
   return { data, error, loading, reload: () => void load() };
 }
 
+export interface DayRun {
+  day: string;
+  status: string;
+  net_pnl?: string;
+  fees?: string;
+  trades?: number;
+  reconciled?: boolean;
+  alerts?: string[];
+}
+
+export interface AutoTrade {
+  state: 'idle' | 'running' | 'done' | 'error';
+  rows: DayRun[] | null;
+  equity: string | null;
+  error: string | null;
+  /** Counts finished runs, so pages can reload their data. */
+  runs: number;
+}
+
+/** Auto trade: once per page load, as soon as the user may act, simulate the latest trading day (booked days are skipped). */
+export function useAutoTrade(enabled: boolean): AutoTrade {
+  const [auto, setAuto] = useState<AutoTrade>({ state: 'idle', rows: null, equity: null, error: null, runs: 0 });
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (!enabled || started.current) return;
+    started.current = true;
+    setAuto((a) => ({ ...a, state: 'running' }));
+    api
+      .post<{ results: DayRun[]; equity: string }>('/api/simulation/auto')
+      .then((r) => setAuto((a) => ({ state: 'done', rows: r.results, equity: r.equity, error: null, runs: a.runs + 1 })))
+      .catch((e) => setAuto((a) => ({ ...a, state: 'error', error: errorText(e), runs: a.runs + 1 })));
+  }, [enabled]);
+
+  return auto;
+}
+
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) {
     const reasons = e.details?.reasons;

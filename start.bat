@@ -36,7 +36,15 @@ start "Trading API" /D "%BACKEND%" cmd /k ""%PY%" -m trading_platform.api"
 echo Starting dashboard...
 start "Trading Dashboard" /D "%FRONTEND%" cmd /k "npm run dev"
 
-ping -n 6 127.0.0.1 >nul
+rem Wait until the dashboard and the API (through the dashboard proxy) answer, then open the browser.
+set /a TRIES=0
+:wait
+curl -s -f -o nul http://127.0.0.1:5173/api/health && goto :ready
+set /a TRIES+=1
+if %TRIES% geq 60 (echo The application did not start within 60 seconds; check the two server windows. & goto :fail)
+ping -n 2 127.0.0.1 >nul
+goto :wait
+:ready
 start "" "http://127.0.0.1:5173"
 exit /b 0
 

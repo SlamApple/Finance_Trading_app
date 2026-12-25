@@ -598,8 +598,7 @@ def create_app(
         return ok({"last": st.gate(), "disclaimer": DISCLAIMER})
 
     # --- simulation (TEST mode) -------------------------------------------------------
-    @app.post("/api/simulation/run")
-    def simulate(body: SimulationRequest, role: Role = Depends(operator)) -> MoneyJSONResponse:
+    def _run_simulation(days_for: Callable[[], list[date]], role: Role) -> MoneyJSONResponse:
         cfg = st.config()
         if cfg["mode"] != Mode.TEST.value:
             raise HTTPException(
@@ -607,7 +606,7 @@ def create_app(
             )
         if cfg["killed"]:
             raise HTTPException(status_code=409, detail="kill switch is active")
-        days = st.trading_days(body.start, body.end, MAX_SIM_DAYS)
+        days = days_for()
 
         def run() -> MoneyJSONResponse:
             provider = st.provider()
@@ -654,6 +653,15 @@ def create_app(
             return ok({"results": results, "equity": st.cash(), "disclaimer": DISCLAIMER})
 
         return _locked_run(run)
+
+    @app.post("/api/simulation/run")
+    def simulate(body: SimulationRequest, role: Role = Depends(operator)) -> MoneyJSONResponse:
+        return _run_simulation(lambda: st.trading_days(body.start, body.end, MAX_SIM_DAYS), role)
+
+    @app.post("/api/simulation/auto")
+    def simulate_auto(role: Role = Depends(operator)) -> MoneyJSONResponse:
+        """Auto trade: the dashboard calls this when it opens; a booked day is skipped."""
+        return _run_simulation(lambda: [st.last_trading_day()], role)
 
     # --- kill switch and mode -----------------------------------------------------------
     @app.post("/api/kill")

@@ -354,6 +354,19 @@ def test_simulation_with_losing_pattern_reports_loss():
     assert Decimal(r["results"][0]["net_pnl"]) < 0 and Decimal(r["equity"]) < Decimal("2000")
 
 
+def test_auto_simulation_runs_the_last_trading_day_once(client, monkeypatch):
+    prime(client)
+    monkeypatch.setattr(client.app.state.st, "last_trading_day", lambda: D1)
+    assert client.post("/api/simulation/auto", headers=h(VIEWER)).status_code == 403
+    r = client.post("/api/simulation/auto", headers=h(OPERATOR))
+    assert r.status_code == 200, r.text
+    assert [(x["day"], x["status"]) for x in r.json()["results"]] == [("2026-03-03", "booked")]
+    again = client.post("/api/simulation/auto", headers=h(OPERATOR)).json()["results"]
+    assert [x["status"] for x in again] == ["already_booked"]
+    client.post("/api/kill", headers=h(OPERATOR))
+    assert client.post("/api/simulation/auto", headers=h(OPERATOR)).status_code == 409
+
+
 def test_simulation_validates_input_and_blocks_when_killed(client):
     prime(client)
     assert (
