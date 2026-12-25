@@ -8,7 +8,7 @@ Cost-aware intraday trading platform for Xetra (EUR only): `backend/` (FastAPI, 
 - Everything (ruff, mypy, pytest, tsc, vitest, build): `scripts\check.ps1` (PowerShell).
 - Backend commands run from `backend/` with the venv: `.venv\Scripts\python -m pytest tests\test_costs.py::test_name` (single test), `.venv\Scripts\python -m ruff check .`, `... ruff format .`, `... mypy` (strict, only `trading_platform/`).
 - Frontend commands run from `frontend/`: `npx vitest run src/api.test.ts` (single file), `npm run build` (runs `tsc --noEmit` first).
-- Run the API: `.venv\Scripts\python -m trading_platform.api` (needs `TP_VIEWER_TOKEN`, `TP_OPERATOR_TOKEN`, `TP_ADMIN_TOKEN`, each at least 24 chars). Vite proxies `/api` to 127.0.0.1:8000.
+- Run the API: `.venv\Scripts\python -m trading_platform.api` (needs `TP_VIEWER_TOKEN`, `TP_OPERATOR_TOKEN`, `TP_ADMIN_TOKEN`, each at least 24 chars, or `TP_OPEN_TEST_MODE=true` for tokenless operator access while the mode is TEST; ACTIVE always needs the admin token). `start.bat` uses the open mode. Vite proxies `/api` to 127.0.0.1:8000.
 - pytest turns `DeprecationWarning` from `trading_platform.*` into errors. ruff ignores E501 and B008 (the formatter wraps code; FastAPI `Depends` defaults are intended).
 
 ## Code rules that are easy to miss

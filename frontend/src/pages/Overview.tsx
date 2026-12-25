@@ -1,6 +1,6 @@
-import { Button, InlineNotification, Modal, Tag, TextInput } from '@carbon/react';
+import { Button, InlineNotification, Modal, PasswordInput, Tag, TextInput } from '@carbon/react';
 import { useState } from 'react';
-import { api, canAct } from '../api';
+import { api, canAct, setToken } from '../api';
 import { Busy, ErrorNote, Sparkline, Stat } from '../components';
 import { eur } from '../format';
 import { errorText, useApi } from '../hooks';
@@ -16,6 +16,8 @@ export function Overview() {
   const [error, setError] = useState<string | null>(null);
   const [modal, setModal] = useState(false);
   const [phrase, setPhrase] = useState('');
+  const [adminToken, setAdminToken] = useState('');
+  const needsToken = role !== 'admin'; // the admin token is asked for only here, when leaving TEST mode
   const s = status.data;
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -72,7 +74,7 @@ export function Overview() {
                 Release kill switch
               </Button>
             )}
-            {canAct(role, 'admin') && s.mode === 'TEST' && (
+            {canAct(role, 'operator') && s.mode === 'TEST' && (
               <Button kind="danger--tertiary" onClick={() => setModal(true)}>
                 Switch to ACTIVE…
               </Button>
@@ -89,15 +91,27 @@ export function Overview() {
             modalHeading="Switch to ACTIVE mode"
             primaryButtonText="Switch"
             secondaryButtonText="Cancel"
-            primaryButtonDisabled={phrase !== PHRASE}
+            primaryButtonDisabled={phrase !== PHRASE || (needsToken && !adminToken)}
             onRequestClose={() => setModal(false)}
             onRequestSubmit={() => {
+              const token = needsToken ? adminToken : undefined;
               setModal(false);
-              void run(() => api.post('/api/mode', { mode: 'ACTIVE', confirm: phrase }));
+              void run(async () => {
+                await api.post('/api/mode', { mode: 'ACTIVE', confirm: phrase }, token);
+                if (token) {
+                  // From now on every request needs a token: keep it for this tab and reload the session.
+                  setToken(token);
+                  window.location.reload();
+                }
+              });
               setPhrase('');
+              setAdminToken('');
             }}
           >
             <p>Real orders will be placed with real money. Profit is not guaranteed and you can lose capital.</p>
+            {needsToken && (
+              <PasswordInput id="admin-token" labelText="Admin API token" value={adminToken} onChange={(e) => setAdminToken(e.target.value)} autoComplete="off" />
+            )}
             <TextInput id="confirm-phrase" labelText={`Type "${PHRASE}" to confirm`} value={phrase} onChange={(e) => setPhrase(e.target.value)} />
           </Modal>
         </>

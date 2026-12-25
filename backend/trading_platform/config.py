@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     viewer_token: SecretStr | None = None
     operator_token: SecretStr | None = None
     admin_token: SecretStr | None = None
+    # While the mode is TEST, the local dashboard may work without a token (operator rights only).
+    # Switching to ACTIVE always needs the admin token. Off by default (everything needs a token).
+    open_test_mode: bool = False
 
     # comdirect REST API (only needed for ACTIVE mode); secrets come from the environment only
     comdirect_client_id: SecretStr | None = None

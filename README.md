@@ -30,6 +30,13 @@ capital, fees are the dominant factor and the cost gate rejects most trades.
 
 ## Run it
 
+Quick start on Windows: double-click `start.bat`. On the first run it creates `backend\.venv`,
+installs the dependencies and writes `backend\.env` with `TP_OPEN_TEST_MODE=true`. It then opens the
+API and the dashboard in two windows and the browser at http://127.0.0.1:5173. The app starts in
+TEST mode and needs no API token. The admin token is asked for only when you switch to ACTIVE: put
+`TP_ADMIN_TOKEN` (at least 24 characters) in `backend\.env`, restart, and enter it in the "Switch to
+ACTIVE" dialog. In ACTIVE mode every request needs a token again. The manual steps are below.
+
 Backend (Python, FastAPI, binds to 127.0.0.1 only):
 
 ```powershell

@@ -106,6 +106,49 @@ def test_no_tokens_configured_means_everything_is_denied():
     assert c.get("/api/status", headers=h("x" * 32)).status_code == 401
 
 
+DASH = {"X-TP-Client": "dashboard"}
+
+
+def open_client(host: str = "127.0.0.1", **kw) -> TestClient:
+    settings = make_settings(open_test_mode=True, **kw)
+    return TestClient(create_app(settings), client=(host, 50000))
+
+
+def test_open_test_mode_is_off_by_default(client):
+    assert client.get("/api/status", headers=DASH).status_code == 401
+
+
+def test_open_test_mode_gives_operator_rights_without_a_token():
+    c = open_client(viewer_token=None, operator_token=None, admin_token=None)
+    assert c.get("/api/me", headers=DASH).json() == {"role": "operator"}
+    assert c.post("/api/kill", headers=DASH).status_code == 200
+    # admin actions and ACTIVE need the admin token
+    assert c.post("/api/kill/release", headers=DASH).status_code == 403
+    body = {"mode": "ACTIVE", "confirm": CONFIRM_PHRASE}
+    assert c.post("/api/mode", json=body, headers=DASH).status_code == 403
+
+
+def test_open_test_mode_needs_dashboard_header_loopback_client_and_no_bad_token():
+    c = open_client()
+    assert c.get("/api/status").status_code == 401  # no dashboard header (cross-site request)
+    assert c.get("/api/status", headers={**DASH, **h("wrong" * 8)}).status_code == 401
+    assert open_client(host="192.168.1.5").get("/api/status", headers=DASH).status_code == 401
+
+
+def test_open_test_mode_ends_when_the_mode_is_not_test(monkeypatch):
+    c = open_client()
+    state = c.app.state.st
+    real = state.config
+    monkeypatch.setattr(state, "config", lambda: {**real(), "mode": "ACTIVE"})
+    assert c.get("/api/status", headers=DASH).status_code == 401
+    assert c.get("/api/status", headers=h(VIEWER)).status_code == 200
+
+
+def test_admin_token_still_switches_the_mode_in_open_test_mode():
+    c = open_client()
+    assert c.post("/api/mode", json={"mode": "TEST"}, headers=h(ADMIN)).status_code == 200
+
+
 def test_short_tokens_are_rejected_at_startup():
     with pytest.raises(ValueError):
         create_app(make_settings(viewer_token="short"))

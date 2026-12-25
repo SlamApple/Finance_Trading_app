@@ -12,8 +12,14 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from trading_platform.config import Settings
+from trading_platform.domain import Mode
 
 MIN_TOKEN_LENGTH = 24
+# Open TEST mode only serves requests that carry this header. A browser cannot add it to a
+# cross-origin request without a CORS preflight, which the API refuses (no CSRF from other sites).
+CLIENT_HEADER = "X-TP-Client"
+CLIENT_VALUE = "dashboard"
+_LOOPBACK = {"127.0.0.1", "::1"}
 _bearer = HTTPBearer(auto_error=False)
 
 
@@ -55,12 +61,26 @@ class Authenticator:
         return found
 
 
+def _open_test_access(request: Request) -> bool:
+    """Tokenless access: opt-in, loopback client, dashboard header and the mode must be TEST."""
+    st = request.app.state.st
+    return (
+        st.settings.open_test_mode
+        and request.client is not None
+        and request.client.host in _LOOPBACK
+        and request.headers.get(CLIENT_HEADER) == CLIENT_VALUE
+        and st.config()["mode"] == Mode.TEST.value
+    )
+
+
 def require(minimum: Role) -> Callable[..., Role]:
     def dependency(
         request: Request, creds: HTTPAuthorizationCredentials | None = Depends(_bearer)
     ) -> Role:
         auth: Authenticator = request.app.state.auth
         role = auth.role_for(creds.credentials if creds else None)
+        if role is None and creds is None and _open_test_access(request):
+            role = Role.OPERATOR
         if role is None:
             raise HTTPException(status_code=401, detail="authentication required")
         if role < minimum:

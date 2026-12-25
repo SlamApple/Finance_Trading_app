@@ -124,7 +124,29 @@ describe('login', () => {
     const user = await signIn();
     await user.click(await screen.findByRole('button', { name: 'Kill switch' }));
     await waitFor(() => expect(calls.some((c) => c.key === 'POST /api/kill')).toBe(true));
-    expect(screen.queryByRole('button', { name: /Switch to ACTIVE/ })).not.toBeInTheDocument();
+  });
+
+  it('starts without a token when the API is open in TEST mode and asks for the admin token only for ACTIVE', async () => {
+    const table = routes('operator');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        if (!headers.Authorization && headers['X-TP-Client'] !== 'dashboard') return new Response('{}', { status: 401 });
+        const key = `${init?.method ?? 'GET'} ${url.split('?')[0]}`;
+        return key in table ? new Response(JSON.stringify(table[key]), { status: 200 }) : new Response('{}', { status: 404 });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('API token')).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: /Switch to ACTIVE/ }));
+    const confirm = await screen.findByRole('button', { name: 'Switch' });
+    await user.type(screen.getByLabelText(/Type "ACTIVATE LIVE TRADING"/), 'ACTIVATE LIVE TRADING');
+    expect(confirm).toBeDisabled();
+    await user.type(screen.getByLabelText('Admin API token'), 'some-admin-token');
+    expect(confirm).toBeEnabled();
   });
 
   it('offers the ACTIVE switch to admins only behind a typed confirmation', async () => {

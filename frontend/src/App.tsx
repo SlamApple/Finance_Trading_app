@@ -16,7 +16,7 @@ import {
 } from '@carbon/react';
 import { Logout } from '@carbon/icons-react';
 import { useCallback, useEffect, useState } from 'react';
-import { api, ApiError, clearToken, getToken, setToken, type Role } from './api';
+import { api, ApiError, clearToken, setToken, type Role } from './api';
 import { Disclaimer, DISCLAIMER_TEXT } from './components';
 import { Audit } from './pages/Audit';
 import { Backtests } from './pages/Backtests';
@@ -81,7 +81,8 @@ function Login({ onLogin, message }: { onLogin: (role: Role) => void; message: s
 
 export default function App() {
   const [role, setRole] = useState<Role | null>(null);
-  const [checking, setChecking] = useState(() => getToken() !== null);
+  // Always ask the API first: without a stored token it answers when it runs in open TEST mode.
+  const [checking, setChecking] = useState(true);
   const [page, setPage] = useState<(typeof PAGES)[number]['id']>('overview');
 
   useEffect(() => {

@@ -26,9 +26,10 @@ export function buildQuery(q?: Query): string {
   return s ? `?${s}` : '';
 }
 
-async function request(method: string, path: string, body?: unknown, query?: Query): Promise<Response> {
-  const headers: Record<string, string> = {};
-  const token = getToken();
+async function request(method: string, path: string, body?: unknown, query?: Query, tokenOverride?: string): Promise<Response> {
+  // The marker header lets the API serve this dashboard without a token while the mode is TEST (see TP_OPEN_TEST_MODE).
+  const headers: Record<string, string> = { 'X-TP-Client': 'dashboard' };
+  const token = tokenOverride ?? getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch(`${path}${buildQuery(query)}`, {
@@ -50,7 +51,8 @@ async function request(method: string, path: string, body?: unknown, query?: Que
 
 export const api = {
   get: async <T>(path: string, query?: Query): Promise<T> => (await request('GET', path, undefined, query)).json() as Promise<T>,
-  post: async <T>(path: string, body?: unknown): Promise<T> => (await request('POST', path, body ?? {})).json() as Promise<T>,
+  post: async <T>(path: string, body?: unknown, token?: string): Promise<T> =>
+    (await request('POST', path, body ?? {}, undefined, token)).json() as Promise<T>,
   put: async <T>(path: string, body: unknown): Promise<T> => (await request('PUT', path, body)).json() as Promise<T>,
   /** Download a file (needs the Authorization header, so a plain link would not work). */
   download: async (path: string, query: Query, filename: string): Promise<void> => {

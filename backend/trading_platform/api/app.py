@@ -183,7 +183,9 @@ def create_app(
     if settings.risk_profile not in PROFILES:
         raise ValueError(f"unknown risk profile {settings.risk_profile!r}")
     auth = Authenticator(settings)
-    if not auth.configured:
+    if settings.open_test_mode:
+        log.info("open TEST mode: no token needed while TEST; ACTIVE needs the admin token")
+    elif not auth.configured:
         log.warning("no API tokens configured; every protected endpoint will answer 401")
     st = AppState(settings, store or Store(settings.database_url), provider_factory, live_broker)
 
