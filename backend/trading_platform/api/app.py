@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
@@ -17,6 +18,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.staticfiles import StaticFiles
 
 from trading_platform.api import export
 from trading_platform.api.schemas import (
@@ -38,6 +40,7 @@ from trading_platform.data.base import DataProvider, DataQualityError
 from trading_platform.db import CapitalChangeError, LedgerFilter, Store
 from trading_platform.domain import DataSource, DepotType, LiquidityClass, Mode
 from trading_platform.engine import EngineConfig, TradingEngine, active_blockers
+from trading_platform.engine.worker import AutoTradeWorker, Prepared, WorkerRefused
 from trading_platform.market_calendar import BERLIN, XetraCalendar
 from trading_platform.money import eur
 from trading_platform.risk import HARD_CAPS, PROFILES
@@ -117,6 +120,31 @@ class AppState:
 
     def provider(self) -> DataProvider:
         return self.provider_factory(self.config()["data_source"])
+
+    def build_engine(
+        self, cfg: dict[str, Any], provider: DataProvider, session_id: str
+    ) -> TradingEngine:
+        depot = DepotType(cfg["depot"])
+        cost = CostModel(depot)
+        return TradingEngine(
+            broker=SimulatedBroker(cost, self.cash()),
+            scanner=Scanner(default_strategies(), cost, cfg["win_probability"]),
+            store=self.store,
+            calendar=self.calendar,
+            instruments=provider.universe(),
+            config=EngineConfig(
+                mode=Mode.TEST,
+                depot=depot,
+                profile=PROFILES[cfg["profile"]],
+                data_source=provider.source,
+                session_id=session_id,
+                entry_cutoff=self.settings.entry_cutoff,
+                flatten_by=self.settings.flatten_by,
+            ),
+        )
+
+    def booked_days(self) -> set[str]:
+        return {b["day"] for b in self.store.list_daily_books(Mode.TEST) if b["locked"]}
 
     def last_trading_day(self) -> date:
         day = datetime.now(BERLIN).date()
@@ -260,6 +288,7 @@ def create_app(
                 "last_book": books[0] if books else None,
                 "gate_passed": bool(gate and gate["passed"]),
                 "active_blockers": st.blockers(),
+                "admin_configured": app.state.admin_configured(),
                 "disclaimer": DISCLAIMER,
             }
         )
@@ -418,6 +447,28 @@ def create_app(
         _: Role = Depends(viewer),
     ) -> MoneyJSONResponse:
         return ok(st.store.list_audit(category, None, search, limit, offset))
+
+    def _csv_download(name: str, body: bytes) -> Response:
+        stamp = datetime.now(BERLIN).strftime("%Y%m%d-%H%M%S")
+        return Response(
+            content=body,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{name}-{stamp}.csv"'},
+        )
+
+    @app.get("/api/daily-books/export")
+    def daily_books_export(_: Role = Depends(viewer)) -> Response:
+        rows = st.store.list_daily_books(Mode(st.config()["mode"]), 400)
+        return _csv_download("daily-books", export.table_csv(export.DAILY_BOOK_COLUMNS, rows))
+
+    @app.get("/api/audit/export")
+    def audit_export(
+        category: str | None = Query(default=None, pattern=r"^[a-z_]{1,24}$"),
+        search: str | None = Query(default=None, max_length=64),
+        _: Role = Depends(viewer),
+    ) -> Response:
+        rows = st.store.list_audit(category, None, search, 5000, 0)
+        return _csv_download("audit-log", export.table_csv(export.AUDIT_COLUMNS, rows))
 
     # --- transactions -----------------------------------------------------------------
     @app.get("/api/transactions")
@@ -598,7 +649,8 @@ def create_app(
         return ok({"last": st.gate(), "disclaimer": DISCLAIMER})
 
     # --- simulation (TEST mode) -------------------------------------------------------
-    def _run_simulation(days_for: Callable[[], list[date]], role: Role) -> MoneyJSONResponse:
+    @app.post("/api/simulation/run")
+    def simulate(body: SimulationRequest, role: Role = Depends(operator)) -> MoneyJSONResponse:
         cfg = st.config()
         if cfg["mode"] != Mode.TEST.value:
             raise HTTPException(
@@ -606,29 +658,12 @@ def create_app(
             )
         if cfg["killed"]:
             raise HTTPException(status_code=409, detail="kill switch is active")
-        days = days_for()
+        days = st.trading_days(body.start, body.end, MAX_SIM_DAYS)
 
         def run() -> MoneyJSONResponse:
             provider = st.provider()
-            depot = DepotType(cfg["depot"])
-            cost = CostModel(depot)
-            engine = TradingEngine(
-                broker=SimulatedBroker(cost, st.cash()),
-                scanner=Scanner(default_strategies(), cost, cfg["win_probability"]),
-                store=st.store,
-                calendar=st.calendar,
-                instruments=provider.universe(),
-                config=EngineConfig(
-                    mode=Mode.TEST,
-                    depot=depot,
-                    profile=PROFILES[cfg["profile"]],
-                    data_source=provider.source,
-                    session_id=f"sim-{datetime.now(BERLIN):%Y%m%d%H%M%S}",
-                    entry_cutoff=settings.entry_cutoff,
-                    flatten_by=settings.flatten_by,
-                ),
-            )
-            booked = {b["day"] for b in st.store.list_daily_books(Mode.TEST) if b["locked"]}
+            engine = st.build_engine(cfg, provider, f"sim-{datetime.now(BERLIN):%Y%m%d%H%M%S}")
+            booked = st.booked_days()
             results: list[dict[str, Any]] = []
             for day in days:
                 if day.isoformat() in booked:
@@ -654,14 +689,43 @@ def create_app(
 
         return _locked_run(run)
 
-    @app.post("/api/simulation/run")
-    def simulate(body: SimulationRequest, role: Role = Depends(operator)) -> MoneyJSONResponse:
-        return _run_simulation(lambda: st.trading_days(body.start, body.end, MAX_SIM_DAYS), role)
+    # --- auto trade worker (TEST mode) --------------------------------------------------
+    def _prepare_worker() -> Prepared:
+        cfg = st.config()
+        if cfg["mode"] != Mode.TEST.value:
+            raise WorkerRefused("auto trade is only available in TEST mode")
+        if cfg["killed"]:
+            raise WorkerRefused("kill switch is active")
+        day = st.last_trading_day()
+        provider = st.provider()
+        if day.isoformat() in st.booked_days():
+            return Prepared(None, provider, day)
+        engine = st.build_engine(cfg, provider, f"auto-{datetime.now(BERLIN):%Y%m%d%H%M%S}")
+        return Prepared(engine, provider, day)
 
-    @app.post("/api/simulation/auto")
-    def simulate_auto(role: Role = Depends(operator)) -> MoneyJSONResponse:
-        """Auto trade: the dashboard calls this when it opens; a booked day is skipped."""
-        return _run_simulation(lambda: [st.last_trading_day()], role)
+    worker = AutoTradeWorker(_prepare_worker, st.run_lock, st.store, settings.worker_bar_seconds)
+    app.state.worker = worker
+
+    @app.get("/api/worker")
+    def worker_status(_: Role = Depends(viewer)) -> MoneyJSONResponse:
+        return ok({**worker.status(), "disclaimer": DISCLAIMER})
+
+    @app.post("/api/worker/start")
+    def worker_start(role: Role = Depends(operator)) -> MoneyJSONResponse:
+        was_running = worker.running
+        try:
+            current = worker.start()
+        except WorkerRefused as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if not was_running and current["state"] == "running":
+            st.store.audit("worker", "started", {"day": current["day"]}, actor=role.name.lower())
+        return ok(current)
+
+    @app.post("/api/worker/stop")
+    def worker_stop(role: Role = Depends(operator)) -> MoneyJSONResponse:
+        if worker.running:
+            st.store.audit("worker", "stop_requested", {}, actor=role.name.lower())
+        return ok(worker.stop())
 
     # --- kill switch and mode -----------------------------------------------------------
     @app.post("/api/kill")
@@ -700,5 +764,17 @@ def create_app(
         st.store.set_setting("mode", Mode.ACTIVE.value)
         st.store.audit("mode", "switched_to_active", {}, mode=Mode.ACTIVE, actor=actor)
         return ok({"mode": Mode.ACTIVE.value})
+
+    from trading_platform.api.extras import register_extras  # noqa: PLC0415 - avoids an import cycle
+
+    register_extras(app, st)
+
+    if settings.serve_frontend:
+        dist = Path(__file__).resolve().parents[3] / "frontend" / "dist"
+        if (dist / "index.html").is_file():
+            # Mounted last: the API routes above win. The dashboard has no client-side routes.
+            app.mount("/", StaticFiles(directory=dist, html=True), name="dashboard")
+        else:
+            log.warning("TP_SERVE_FRONTEND is on but frontend/dist is missing; run npm run build")
 
     return app

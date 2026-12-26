@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
 from enum import IntEnum
+from typing import Any
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -15,6 +17,8 @@ from trading_platform.config import Settings
 from trading_platform.domain import Mode
 
 MIN_TOKEN_LENGTH = 24
+MAX_TOKEN_LENGTH = 128
+PBKDF2_ITERATIONS = 200_000
 # Open TEST mode only serves requests that carry this header. A browser cannot add it to a
 # cross-origin request without a CORS preflight, which the API refuses (no CSRF from other sites).
 CLIENT_HEADER = "X-TP-Client"
@@ -29,9 +33,24 @@ class Role(IntEnum):
     ADMIN = 3  # change capital, release the kill switch, switch the mode
 
 
+def hash_token(token: str) -> dict[str, str | int]:
+    """PBKDF2 record for a token; the plain token is never stored."""
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", token.encode(), salt, PBKDF2_ITERATIONS)
+    return {"salt": salt.hex(), "hash": digest.hex(), "iterations": PBKDF2_ITERATIONS}
+
+
+def verify_token(token: str, record: dict[str, Any]) -> bool:
+    salt = bytes.fromhex(record["salt"])
+    digest = hashlib.pbkdf2_hmac("sha256", token.encode(), salt, int(record["iterations"]))
+    return secrets.compare_digest(digest, bytes.fromhex(record["hash"]))
+
+
 class Authenticator:
     def __init__(self, settings: Settings) -> None:
         self._tokens: list[tuple[Role, bytes]] = []
+        # Admin token chosen in the dashboard (stored as a hash); set by create_app.
+        self.stored_admin: Callable[[], dict[str, Any] | None] = lambda: None
         for role, secret in (
             (Role.VIEWER, settings.viewer_token),
             (Role.OPERATOR, settings.operator_token),
@@ -58,6 +77,10 @@ class Authenticator:
         for role, expected in self._tokens:  # no early exit: constant work per request
             if secrets.compare_digest(candidate, expected) and (found is None or role > found):
                 found = role
+        if found is None and MIN_TOKEN_LENGTH <= len(token) <= MAX_TOKEN_LENGTH:
+            record = self.stored_admin()
+            if record and verify_token(token, record):
+                found = Role.ADMIN
         return found
 
 

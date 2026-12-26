@@ -33,9 +33,11 @@ capital, fees are the dominant factor and the cost gate rejects most trades.
 Quick start on Windows: double-click `start.bat`. On the first run it creates `backend\.venv`,
 installs the dependencies and writes `backend\.env` with `TP_OPEN_TEST_MODE=true`. It then opens the
 API and the dashboard in two windows and the browser at http://127.0.0.1:5173. The app starts in
-TEST mode and needs no API token. The admin token is asked for only when you switch to ACTIVE: put
-`TP_ADMIN_TOKEN` (at least 24 characters) in `backend\.env`, restart, and enter it in the "Switch to
-ACTIVE" dialog. In ACTIVE mode every request needs a token again. The manual steps are below.
+TEST mode and needs no API token. The admin token is asked for only when you switch to ACTIVE: set
+one in the "Switch to ACTIVE" dialog (stored as a PBKDF2 hash in the database) or put
+`TP_ADMIN_TOKEN` (at least 24 characters) in `backend\.env`. In ACTIVE mode every request needs a
+token again. `start.bat prod` builds the dashboard and serves it from the API on
+http://127.0.0.1:8000 (one process, `TP_SERVE_FRONTEND=true`). The manual steps are below.
 
 Backend (Python, FastAPI, binds to 127.0.0.1 only):
 
@@ -62,13 +64,21 @@ npm run dev     # http://127.0.0.1:5173, proxies /api to 127.0.0.1:8000
 
 Sign in with one of the tokens (viewer = read only, operator = run, admin = settings and mode).
 
-All checks (ruff, mypy, pytest, tsc, vitest, build): `scripts\check.ps1`.
+All checks (ruff, mypy, pytest, tsc, vitest, build): `scripts\check.ps1`. GitHub Actions runs the same
+steps (`.github/workflows/ci.yml`). A browser smoke test (Playwright with the installed Edge) runs
+against a running app: start `start.bat prod`, then `npm run e2e` in `frontend\`. It is not part of
+`check.ps1` because it needs the running app.
 
 ## Modes
 
 - **TEST:** simulated broker with the same cost model. Run it with the "Simulation" page or
   `POST /api/simulation/run`. Every fill is written to the ledger and shown on the "Transactions"
   page, which can be exported as CSV or XLSX (timestamps in Europe/Berlin and UTC).
+  When the dashboard opens, a background worker (`/api/worker`) replays the last trading day bar by
+  bar, with progress, a heartbeat and Start/Stop. Stop and the kill switch flatten all positions and
+  book the day. If it makes no trades, it says why. `POST /api/demo/run` shows one scripted
+  breakout on a throw-away database (labelled DEMO), and `POST /api/calibration` estimates
+  per-strategy win rates from a backtest (needs at least 30 trades per strategy).
 - **ACTIVE:** uses the comdirect adapter. It is locked until every blocker in `GET /api/status` is
   cleared.
 
@@ -77,11 +87,15 @@ All checks (ruff, mypy, pytest, tsc, vitest, build): `scripts\check.ps1`.
 - **The comdirect adapter has only been tested against a mock server.** The OAuth/TAN flow follows
   the official swagger, but the extra headers and the TAN-free session handling are unverified. It
   defaults to dry run (`TP_COMDIRECT_LIVE_ORDERS=false`) and refuses any order that would need a TAN.
-- **There is no live trading loop or scheduler yet,** and the comdirect broker is not constructed by
-  the API entry point. So ACTIVE is effectively locked. TEST runs via the simulation endpoint.
+- **There is no live trading loop for ACTIVE,** and the comdirect broker is not constructed by the
+  API entry point. So ACTIVE is effectively locked. The TEST worker replays stored bars; it is not
+  a real-time feed.
 - The default data source is synthetic (a random walk), so strategies lose after costs on it and the
   validation gate cannot pass on it. Real data via yfinance is delayed; ACTIVE needs real-time data.
 - Win probabilities per strategy are assumptions (default 0.40) and are editable in Settings.
-- Not implemented: Alembic migrations (tables are created with `create_all`), SSE/WebSocket (the
-  dashboard polls), OIDC (static bearer tokens with roles are used), FX fees. PostgreSQL has not
-  been integration-tested, only SQLite.
+- Not implemented: a real-time data provider (needs a paid data contract), Alembic migrations
+  (tables are created with `create_all`), SSE/WebSocket (the dashboard polls, and pauses while the
+  tab is hidden), OIDC/SAML/MFA (static bearer tokens with roles are used; needs an identity
+  provider), i18n (English only), cancelling a server-side backtest, FX fees. PostgreSQL has not
+  been integration-tested, only SQLite. `GET /api/backup` (admin) downloads a copy of a file-based
+  SQLite database only.

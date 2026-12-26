@@ -1,16 +1,19 @@
 import { Button, InlineNotification, Modal, PasswordInput, Tag, TextInput } from '@carbon/react';
 import { useEffect, useState } from 'react';
 import { api, canAct, setToken } from '../api';
-import { Busy, ErrorNote, Sparkline, Stat } from '../components';
+import { EquityChart, PnlBars } from '../charts';
+import { Busy, ErrorNote, Stat } from '../components';
 import { eur, pnlClass } from '../format';
 import { errorText, useApi } from '../hooks';
-import { useAutoTradeResult, useRole } from '../session';
+import { useRole, useToast, useWorkerControl } from '../session';
 import type { DailyBook, Status } from '../types';
 
 const PHRASE = 'ACTIVATE LIVE TRADING';
+const MIN_TOKEN = 24;
 
 export function Overview() {
   const role = useRole();
+  const toast = useToast();
   const status = useApi<Status>('/api/status', undefined, 10000);
   const books = useApi<DailyBook[]>('/api/daily-books', { limit: 60 }, 10000);
   const [error, setError] = useState<string | null>(null);
@@ -19,30 +22,33 @@ export function Overview() {
   const [adminToken, setAdminToken] = useState('');
   const needsToken = role !== 'admin'; // the admin token is asked for only here, when leaving TEST mode
   const s = status.data;
+  const firstRun = needsToken && s !== null && !s.admin_configured; // no admin token exists yet: choose one here
 
-  // The auto trade run books a day in the background: show its result as soon as it is done.
-  const autoRuns = useAutoTradeResult()?.runs ?? 0;
+  // The auto trade worker books a day in the background: show its result as soon as it is done.
+  const workerRuns = useWorkerControl()?.runs ?? 0;
   const { reload: reloadStatus } = status;
   const { reload: reloadBooks } = books;
   useEffect(() => {
-    if (autoRuns > 0) {
+    if (workerRuns > 0) {
       reloadStatus();
       reloadBooks();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoRuns]);
+  }, [workerRuns]);
 
-  const run = async (fn: () => Promise<unknown>) => {
+  const run = async (fn: () => Promise<unknown>, done?: string) => {
     setError(null);
     try {
       await fn();
       status.reload();
+      if (done) toast('success', done);
     } catch (e) {
       setError(errorText(e));
+      toast('error', 'Action failed', errorText(e));
     }
   };
 
-  const curve = [...(books.data ?? [])].reverse().map((b) => Number(b.closing_equity));
+  const oldestFirst = [...(books.data ?? [])].reverse();
   const pnl = s && Number(s.equity) - Number(s.starting_capital);
 
   return (
@@ -73,7 +79,11 @@ export function Overview() {
           </div>
           <div className="section">
             <h4>Equity (end of day)</h4>
-            <Sparkline values={curve} label="End-of-day equity" />
+            <EquityChart points={oldestFirst.map((b) => ({ x: b.day, y: Number(b.closing_equity) }))} label="End-of-day equity" />
+          </div>
+          <div className="section">
+            <h4>Net P&amp;L per day</h4>
+            <PnlBars points={oldestFirst.map((b) => ({ x: b.day, y: Number(b.net_pnl) }))} label="Net P&L per day" />
           </div>
           <div className="section">
             <h4>ACTIVE mode (real money)</h4>
@@ -85,12 +95,12 @@ export function Overview() {
           </div>
           <div className="toolbar">
             {canAct(role, 'operator') && !s.killed && (
-              <Button kind="danger" onClick={() => run(() => api.post('/api/kill'))}>
+              <Button kind="danger" onClick={() => run(() => api.post('/api/kill'), 'Kill switch activated; positions are flattened')}>
                 Kill switch
               </Button>
             )}
             {canAct(role, 'admin') && s.killed && (
-              <Button kind="tertiary" onClick={() => run(() => api.post('/api/kill/release'))}>
+              <Button kind="tertiary" onClick={() => run(() => api.post('/api/kill/release'), 'Kill switch released')}>
                 Release kill switch
               </Button>
             )}
@@ -100,7 +110,7 @@ export function Overview() {
               </Button>
             )}
             {canAct(role, 'admin') && s.mode === 'ACTIVE' && (
-              <Button kind="tertiary" onClick={() => run(() => api.post('/api/mode', { mode: 'TEST' }))}>
+              <Button kind="tertiary" onClick={() => run(() => api.post('/api/mode', { mode: 'TEST' }), 'Back in TEST mode')}>
                 Back to TEST
               </Button>
             )}
@@ -111,12 +121,13 @@ export function Overview() {
             modalHeading="Switch to ACTIVE mode"
             primaryButtonText="Switch"
             secondaryButtonText="Cancel"
-            primaryButtonDisabled={phrase !== PHRASE || (needsToken && !adminToken)}
+            primaryButtonDisabled={phrase !== PHRASE || (needsToken && adminToken.length < (firstRun ? MIN_TOKEN : 1))}
             onRequestClose={() => setModal(false)}
             onRequestSubmit={() => {
               const token = needsToken ? adminToken : undefined;
               setModal(false);
               void run(async () => {
+                if (token && firstRun) await api.post('/api/admin-token', { token });
                 await api.post('/api/mode', { mode: 'ACTIVE', confirm: phrase }, token);
                 if (token) {
                   // From now on every request needs a token: keep it for this tab and reload the session.
@@ -130,7 +141,20 @@ export function Overview() {
           >
             <p>Real orders will be placed with real money. Profit is not guaranteed and you can lose capital.</p>
             {needsToken && (
-              <PasswordInput id="admin-token" labelText="Admin API token" value={adminToken} onChange={(e) => setAdminToken(e.target.value)} autoComplete="off" />
+              <>
+                {firstRun && (
+                  <p>
+                    No admin token exists yet. Choose one (at least {MIN_TOKEN} characters). It is stored only as a hash and cannot be shown again, so write it down. ACTIVE mode always needs it.
+                  </p>
+                )}
+                <PasswordInput
+                  id="admin-token"
+                  labelText={firstRun ? 'New admin API token' : 'Admin API token'}
+                  value={adminToken}
+                  onChange={(e) => setAdminToken(e.target.value)}
+                  autoComplete="off"
+                />
+              </>
             )}
             <TextInput id="confirm-phrase" labelText={`Type "${PHRASE}" to confirm`} value={phrase} onChange={(e) => setPhrase(e.target.value)} />
           </Modal>

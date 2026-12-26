@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+import time
 from datetime import date
 from decimal import Decimal
 
@@ -30,6 +31,7 @@ def make_settings(**kw) -> Settings:
         "operator_token": OPERATOR,
         "admin_token": ADMIN,
         "rate_limit_per_minute": 10_000,
+        "worker_bar_seconds": 0,
     }
     base.update(kw)
     return Settings(_env_file=None, **base)
@@ -354,17 +356,66 @@ def test_simulation_with_losing_pattern_reports_loss():
     assert Decimal(r["results"][0]["net_pnl"]) < 0 and Decimal(r["equity"]) < Decimal("2000")
 
 
-def test_auto_simulation_runs_the_last_trading_day_once(client, monkeypatch):
+def wait_worker(client, timeout=20.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        s = client.get("/api/worker", headers=h(VIEWER)).json()
+        if s["state"] != "running":
+            return s
+        time.sleep(0.02)
+    raise AssertionError("worker did not finish")
+
+
+def test_worker_trades_the_last_trading_day_once(client, monkeypatch):
     prime(client)
     monkeypatch.setattr(client.app.state.st, "last_trading_day", lambda: D1)
-    assert client.post("/api/simulation/auto", headers=h(VIEWER)).status_code == 403
-    r = client.post("/api/simulation/auto", headers=h(OPERATOR))
-    assert r.status_code == 200, r.text
-    assert [(x["day"], x["status"]) for x in r.json()["results"]] == [("2026-03-03", "booked")]
-    again = client.post("/api/simulation/auto", headers=h(OPERATOR)).json()["results"]
-    assert [x["status"] for x in again] == ["already_booked"]
-    client.post("/api/kill", headers=h(OPERATOR))
-    assert client.post("/api/simulation/auto", headers=h(OPERATOR)).status_code == 409
+    assert client.get("/api/worker", headers=h(VIEWER)).json()["state"] == "idle"
+    assert client.post("/api/worker/start", headers=h(VIEWER)).status_code == 403
+    assert client.post("/api/worker/start", headers=h(OPERATOR)).status_code == 200
+    done = wait_worker(client)
+    assert done["state"] == "finished" and done["result"]["status"] == "booked"
+    assert done["result"]["trades"] == 1 and done["explanation"]["accepted"] >= 1
+    assert done["day"] == "2026-03-03" and done["heartbeat"] and done["bars_done"] > 0
+    books = client.get("/api/daily-books", headers=h(VIEWER)).json()
+    assert [b["day"] for b in books] == ["2026-03-03"] and books[0]["locked"]
+    again = client.post("/api/worker/start", headers=h(OPERATOR)).json()
+    assert again["state"] == "finished" and "already booked" in again["message"]
+    assert len(client.get("/api/daily-books", headers=h(VIEWER)).json()) == 1
+
+
+def test_worker_refuses_when_killed_and_explains_a_day_without_trades():
+    c = make_client()
+    c.post("/api/kill", headers=h(OPERATOR))
+    assert c.post("/api/worker/start", headers=h(OPERATOR)).status_code == 409
+    c = make_client()  # default 40 % win probability: the cost gate rejects the breakout
+    c.app.state.st.last_trading_day = lambda: D1
+    c.post("/api/worker/start", headers=h(OPERATOR))
+    done = wait_worker(c)
+    assert done["result"]["trades"] == 0 and done["explanation"]["accepted"] == 0
+    assert done["explanation"]["rejected"] >= 1 and done["explanation"]["top_reasons"]
+
+
+def test_worker_stop_flattens_and_books_the_day():
+    c = make_client()
+    prime(c)
+    c.app.state.st.last_trading_day = lambda: D1
+    c.app.state.worker._bar_delay = 0.05
+    c.post("/api/worker/start", headers=h(OPERATOR))
+    c.post("/api/worker/stop", headers=h(OPERATOR))
+    done = wait_worker(c)
+    assert done["state"] == "stopped" and done["open_positions"] == 0
+    assert done["result"]["reconciled"] and "operator" in done["message"]
+    assert c.get("/api/positions", params={"status": "OPEN"}, headers=h(VIEWER)).json() == []
+
+
+def test_worker_blocks_other_runs_while_running(client, monkeypatch):
+    prime(client)
+    monkeypatch.setattr(client.app.state.st, "last_trading_day", lambda: D1)
+    client.app.state.worker._bar_delay = 0.05
+    client.post("/api/worker/start", headers=h(OPERATOR))
+    assert simulate(client).status_code == 409
+    client.post("/api/worker/stop", headers=h(OPERATOR))
+    wait_worker(client)
 
 
 def test_simulation_validates_input_and_blocks_when_killed(client):

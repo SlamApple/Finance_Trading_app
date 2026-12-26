@@ -1,11 +1,20 @@
 import { Button, InlineNotification, Tag, TextInput } from '@carbon/react';
 import { useState } from 'react';
 import { api, canAct } from '../api';
-import { Busy, ErrorNote, SimpleTable, Sparkline, Stat } from '../components';
+import { EquityChart } from '../charts';
+import { Busy, ErrorNote, SimpleTable, Stat } from '../components';
 import { eur, num, pct, pnlClass } from '../format';
-import { errorText, useApi } from '../hooks';
-import { useRole } from '../session';
-import type { BacktestResult, Gate, Metrics } from '../types';
+import { errorText, useApi, useElapsed } from '../hooks';
+import { useRole, useToast } from '../session';
+import type { BacktestResult, Gate, Metrics, SettingsData } from '../types';
+
+interface Calibration {
+  days: number;
+  data_source: string;
+  min_trades: number;
+  note: string;
+  strategies: { strategy: string; trades: number; wins: number; hit_rate: string | null; suggested: string | null; note: string }[];
+}
 
 interface ValidationReport {
   in_sample: BacktestResult;
@@ -48,6 +57,9 @@ export function Backtests() {
   const [report, setReport] = useState<ValidationReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [calibration, setCalibration] = useState<Calibration | null>(null);
+  const seconds = useElapsed(busy);
+  const toast = useToast();
   const history = useApi<StoredRun[]>('/api/backtests');
   const lastGate = useApi<{ last: { passed: boolean; ts: string; gate: Gate } | null }>('/api/validation');
   const operator = canAct(role, 'operator');
@@ -67,6 +79,19 @@ export function Backtests() {
   };
 
   const gate = report?.gate ?? lastGate.data?.last?.gate ?? null;
+
+  const applyCalibration = async () => {
+    if (!calibration) return;
+    try {
+      const current = await api.get<SettingsData>('/api/settings');
+      const merged = { ...current.win_probability };
+      for (const s of calibration.strategies) if (s.suggested !== null) merged[s.strategy] = s.suggested;
+      await api.put('/api/settings', { win_probability: merged });
+      toast('success', 'Win probabilities updated', 'Check them on the Settings page.');
+    } catch (e) {
+      toast('error', 'Could not apply', errorText(e));
+    }
+  };
 
   return (
     <div>
@@ -94,14 +119,44 @@ export function Backtests() {
         >
           Run validation (in/out of sample)
         </Button>
+        <Button
+          kind="tertiary"
+          disabled={busy || !start || !end || !operator}
+          onClick={() => exec(async () => setCalibration(await api.post<Calibration>('/api/calibration', { start, end })))}
+        >
+          Calibrate win probabilities
+        </Button>
       </div>
-      <Busy loading={busy} />
+      <Busy loading={busy} seconds={seconds} what="Running (cannot be cancelled once started)" />
       <ErrorNote message={error} />
+      {calibration && (
+        <div className="section">
+          <h4>
+            Win-probability calibration ({calibration.days} days, {calibration.data_source})
+          </h4>
+          <p>{calibration.note}</p>
+          <SimpleTable
+            rows={calibration.strategies}
+            columns={[
+              { header: 'Strategy', cell: (c) => c.strategy },
+              { header: 'Trades', numeric: true, cell: (c) => c.trades },
+              { header: 'Hit rate', numeric: true, cell: (c) => (c.hit_rate === null ? '–' : num(c.hit_rate)) },
+              { header: 'Suggested win p', numeric: true, cell: (c) => (c.suggested === null ? '–' : num(c.suggested)) },
+              { header: 'Note', cell: (c) => (c.suggested === null ? `${c.note} (needs ${calibration.min_trades})` : c.note) },
+            ]}
+          />
+          <div className="toolbar">
+            <Button kind="secondary" size="sm" onClick={applyCalibration} disabled={!operator || calibration.strategies.every((c) => c.suggested === null)}>
+              Apply suggested values
+            </Button>
+          </div>
+        </div>
+      )}
       {result && (
         <div className="section">
           <h4>Backtest {result.start} – {result.end} ({result.data_source})</h4>
           <MetricTiles m={result.metrics} />
-          <Sparkline values={result.equity_curve.map((p) => Number(p.equity))} label="Backtest equity" />
+          <EquityChart points={result.equity_curve.map((p) => ({ x: p.day, y: Number(p.equity) }))} label="Backtest equity" />
         </div>
       )}
       {report && (

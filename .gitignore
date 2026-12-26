@@ -17,3 +17,5 @@ frontend/coverage/
 # Scene Breakpoints personal scenes
 .vscode/debug-scenes.local.json
 .vscode/debug-trace.local.json
+frontend/test-results/
+frontend/playwright-report/

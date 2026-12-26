@@ -51,9 +51,11 @@ def _number(value: Any, kind: str) -> Decimal | int | None:
     return int(value) if kind == "int" else Decimal(str(value))
 
 
-def _cell_values(row: dict[str, Any]) -> list[object]:
+def _cell_values(
+    row: dict[str, Any], columns: list[tuple[str, str, str]] = COLUMNS
+) -> list[object]:
     out: list[object] = []
-    for key, _header, kind in COLUMNS:
+    for key, _header, kind in columns:
         out.append(neutralize(row.get(key)) if kind == "text" else _number(row.get(key), kind))
     return out
 
@@ -76,6 +78,44 @@ def to_csv(rows: list[dict[str, Any]], totals: dict[str, Any]) -> bytes:
         writer.writerow(["" if v is None else v for v in _cell_values(row)])
     writer.writerow(["" if v is None else v for v in _totals_row(totals)])
     return buf.getvalue().encode("utf-8-sig")  # BOM so Excel detects UTF-8
+
+
+DAILY_BOOK_COLUMNS: list[tuple[str, str, str]] = [
+    ("day", "Day", "text"),
+    ("mode", "Mode", "text"),
+    ("data_source", "Data source", "text"),
+    ("profile", "Profile", "text"),
+    ("depot", "Depot", "text"),
+    ("opening_equity", "Opening equity (EUR)", "money"),
+    ("closing_equity", "Closing equity (EUR)", "money"),
+    ("gross_pnl", "Gross P&L (EUR)", "money"),
+    ("fees", "Fees (EUR)", "money"),
+    ("net_pnl", "Net P&L (EUR)", "money"),
+    ("trades", "Trades", "int"),
+    ("reconciled", "Reconciled", "text"),
+    ("locked", "Locked", "text"),
+    ("reconciliation_notes", "Notes", "text"),
+    ("closed_at", "Closed at", "text"),
+]
+AUDIT_COLUMNS: list[tuple[str, str, str]] = [
+    ("id", "ID", "int"),
+    ("ts", "Time (UTC)", "text"),
+    ("mode", "Mode", "text"),
+    ("category", "Category", "text"),
+    ("action", "Action", "text"),
+    ("actor", "Actor", "text"),
+    ("details", "Details", "text"),
+]
+
+
+def table_csv(columns: list[tuple[str, str, str]], rows: list[dict[str, Any]]) -> bytes:
+    """Generic CSV: text cells are neutralised, numbers stay numbers (so a negative stays valid)."""
+    buf = io.StringIO(newline="")
+    writer = csv.writer(buf, lineterminator="\r\n")
+    writer.writerow([header for _k, header, _t in columns])
+    for row in rows:
+        writer.writerow(["" if v is None else v for v in _cell_values(row, columns)])
+    return buf.getvalue().encode("utf-8-sig")
 
 
 def to_xlsx(rows: list[dict[str, Any]], totals: dict[str, Any]) -> bytes:

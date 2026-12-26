@@ -31,6 +31,8 @@ if not exist "%FRONTEND%\node_modules\.bin\vite.cmd" (
     popd
 )
 
+if /i "%~1"=="prod" goto :prod
+
 echo Starting API...
 start "Trading API" /D "%BACKEND%" cmd /k ""%PY%" -m trading_platform.api"
 echo Starting dashboard...
@@ -46,6 +48,26 @@ ping -n 2 127.0.0.1 >nul
 goto :wait
 :ready
 start "" "http://127.0.0.1:5173"
+exit /b 0
+
+:prod
+rem "start.bat prod": one process. Builds the dashboard and serves it from the API (port 8000).
+echo Building the dashboard...
+pushd "%FRONTEND%"
+call npm run build || (popd & goto :fail)
+popd
+set "TP_SERVE_FRONTEND=true"
+echo Starting API with the dashboard on http://127.0.0.1:8000 ...
+start "Trading API" /D "%BACKEND%" cmd /k ""%PY%" -m trading_platform.api"
+set /a TRIES=0
+:waitprod
+curl -s -f -o nul http://127.0.0.1:8000/api/health && goto :readyprod
+set /a TRIES+=1
+if %TRIES% geq 60 (echo The application did not start within 60 seconds; check the server window. & goto :fail)
+ping -n 2 127.0.0.1 >nul
+goto :waitprod
+:readyprod
+start "" "http://127.0.0.1:8000"
 exit /b 0
 
 :fail

@@ -9,6 +9,7 @@ export interface Status {
   last_book: DailyBook | null;
   gate_passed: boolean;
   active_blockers: string[];
+  admin_configured: boolean;
   disclaimer: string;
 }
 

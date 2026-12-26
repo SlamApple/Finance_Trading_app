@@ -1,7 +1,7 @@
 import { Button, NumberInput, Tag, TextInput } from '@carbon/react';
 import { useState } from 'react';
 import { api } from '../api';
-import { Busy, ErrorNote, SimpleTable } from '../components';
+import { Busy, ErrorNote, RejectTag, SimpleTable } from '../components';
 import { eur, num } from '../format';
 import { errorText } from '../hooks';
 import type { Candidate } from '../types';
@@ -68,7 +68,7 @@ export function Scanner() {
               { header: 'Edge/cost', numeric: true, cell: (c) => num(c.edge_to_cost) },
               {
                 header: 'Cost gate',
-                cell: (c) => (c.accepted ? <Tag type="green">accepted</Tag> : <Tag type="red" title={c.reject_reason}>{c.reject_reason || 'rejected'}</Tag>),
+                cell: (c) => (c.accepted ? <Tag type="green">accepted</Tag> : <RejectTag reason={c.reject_reason} />),
               },
             ]}
           />

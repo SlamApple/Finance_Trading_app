@@ -1,8 +1,11 @@
-import { Pagination, TextInput } from '@carbon/react';
+import { Button, Pagination, TextInput } from '@carbon/react';
+import { Download } from '@carbon/icons-react';
 import { useState } from 'react';
+import { api } from '../api';
 import { Busy, ErrorNote, SimpleTable } from '../components';
 import { ts } from '../format';
 import { useApi } from '../hooks';
+import { useToast } from '../session';
 
 interface AuditRow {
   id: number;
@@ -21,6 +24,8 @@ export function Audit() {
   const [size, setSize] = useState(50);
   const audit = useApi<AuditRow[]>('/api/audit', { category, search, limit: size, offset: (page - 1) * size });
   const rows = audit.data ?? [];
+  const toast = useToast();
+  const download = () => api.download('/api/audit/export', { category, search }, 'audit-log.csv').catch(() => toast('error', 'Export failed'));
   return (
     <div>
       <h2 className="page-title">Audit log</h2>
@@ -28,6 +33,9 @@ export function Audit() {
       <div className="toolbar">
         <TextInput id="audit-cat" labelText="Category (e.g. risk, execution, alert)" value={category} onChange={(e) => { setCategory(e.target.value.trim()); setPage(1); }} />
         <TextInput id="audit-search" labelText="Search" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        <Button kind="tertiary" renderIcon={Download} onClick={download}>
+          Export CSV
+        </Button>
       </div>
       <Busy loading={audit.loading} />
       <ErrorNote message={audit.error} />

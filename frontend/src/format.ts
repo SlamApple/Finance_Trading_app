@@ -32,3 +32,22 @@ export function pnlClass(value: string | number | null | undefined): string {
   if (!Number.isFinite(n) || n === 0) return '';
   return n > 0 ? 'positive' : 'negative';
 }
+
+/** Plain-language version of the scanner and risk rejection reasons (the raw text stays in the tooltip). */
+export function plainReason(reason: string | null | undefined): string {
+  if (!reason) return 'rejected';
+  if (/net expected edge after costs is not positive/.test(reason)) {
+    return 'Fees and slippage would eat more than the trade is expected to earn.';
+  }
+  const ratio = /edge\/cost ([\d.]+) below (?:required|profile minimum) ([\d.]+)/.exec(reason);
+  if (ratio) return `The expected gain is only ${ratio[1]}x the costs; this risk profile needs at least ${ratio[2]}x.`;
+  if (/trading halted/.test(reason)) return 'Trading is halted (kill switch or circuit breaker).';
+  if (/daily loss limit/.test(reason)) return 'The daily loss limit is reached, so no new trades are opened.';
+  if (/max trades per day/.test(reason)) return 'The maximum number of trades for today is reached.';
+  if (/max open positions/.test(reason)) return 'The maximum number of open positions is reached.';
+  if (/already open/.test(reason)) return 'A position in this symbol is already open.';
+  const notAllowed = /strategy (\w+) not allowed/.exec(reason);
+  if (notAllowed) return `The risk profile does not allow the ${notAllowed[1]} strategy.`;
+  return reason;
+}
+

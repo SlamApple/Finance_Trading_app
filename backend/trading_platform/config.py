@@ -48,6 +48,11 @@ class Settings(BaseSettings):
 
     rate_limit_per_minute: int = Field(default=240, ge=1)
 
+    # Auto trade worker: seconds between replayed 5-minute bars (0 = as fast as possible)
+    worker_bar_seconds: float = Field(default=0.2, ge=0, le=300)
+    # Serve the built dashboard (frontend/dist) from this API, so only one process is needed
+    serve_frontend: bool = False
+
     @field_validator("host")
     @classmethod
     def _no_wildcard_bind(cls, v: str) -> str:
